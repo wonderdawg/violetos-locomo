@@ -14,11 +14,11 @@ use violet::{keyboard::Keyboard, Canvas, Fonts, Rect, H, W};
 
 pub const NAV_TOP: i32 = 1484;
 pub const MINI_TOP: i32 = 1364;
-pub const CONTENT_TOP: i32 = 128;
+pub const CONTENT_TOP: i32 = 166;
 
-pub const HOME_BTN: Rect = Rect::new(24, 34, 138, 102);
-pub const THEME_BTN: Rect = Rect::new(560, 34, 624, 102);
-pub const SEARCH_BTN: Rect = Rect::new(634, 34, 696, 102);
+pub const HOME_BTN: Rect = Rect::new(24, 80, 138, 146);
+pub const THEME_BTN: Rect = Rect::new(560, 80, 624, 146);
+pub const SEARCH_BTN: Rect = Rect::new(634, 80, 696, 146);
 
 pub const NAV_TABS: [Rect; 3] = [
     Rect::new(24, 1498, 240, 1578),
@@ -27,15 +27,15 @@ pub const NAV_TABS: [Rect; 3] = [
 ];
 
 // Playlist header buttons (below sticky header)
-pub const PL_PLAY_BTN: Rect = Rect::new(24, 136, 224, 206);
-pub const PL_SHUFFLE_BTN: Rect = Rect::new(238, 136, 444, 206);
-pub const PL_ACTION_BTN: Rect = Rect::new(458, 136, 696, 206); // "Save All" or "+ Generate"
-pub const PL_LIST_TOP: i32 = 224;
+pub const PL_PLAY_BTN: Rect = Rect::new(24, 174, 224, 240);
+pub const PL_SHUFFLE_BTN: Rect = Rect::new(238, 174, 444, 240);
+pub const PL_ACTION_BTN: Rect = Rect::new(458, 174, 696, 240); // "Save All" or "+ Generate"
+pub const PL_LIST_TOP: i32 = 256;
 pub const PL_ROW_H: i32 = 114;
 
 // Search bar inside playlist (when active)
-pub const SEARCH_BAR: Rect = Rect::new(24, 136, 520, 206);
-pub const SEARCH_DONE: Rect = Rect::new(534, 136, 696, 206);
+pub const SEARCH_BAR: Rect = Rect::new(24, 174, 520, 240);
+pub const SEARCH_DONE: Rect = Rect::new(534, 174, 696, 240);
 
 // Mini-player hit targets
 pub const MINI_BAR: Rect = Rect::new(16, MINI_TOP, 704, MINI_TOP + 108);
@@ -44,7 +44,7 @@ pub const MINI_PLAY: Rect = Rect::new(560, MINI_TOP + 14, 628, MINI_TOP + 94);
 pub const MINI_NEXT: Rect = Rect::new(634, MINI_TOP + 14, 698, MINI_TOP + 94);
 
 // Now Playing controls
-pub const NP_COLLAPSE: Rect = Rect::new(24, 34, 152, 102);
+pub const NP_COLLAPSE: Rect = Rect::new(24, 80, 152, 146);
 pub const NP_HEART: Rect = Rect::new(612, 868, 696, 952);
 pub const NP_SHUFFLE: Rect = Rect::new(36, 1110, 136, 1210);
 pub const NP_PREV: Rect = Rect::new(152, 1102, 266, 1218);
@@ -57,20 +57,20 @@ pub const NP_VOL_PLUS: Rect = Rect::new(608, 1296, 684, 1368);
 
 // Generate page controls
 pub const GEN_MODES: [Rect; 3] = [
-    Rect::new(24, 214, 240, 294),
-    Rect::new(252, 214, 468, 294),
-    Rect::new(480, 214, 696, 294),
+    Rect::new(24, 234, 240, 314),
+    Rect::new(252, 234, 468, 314),
+    Rect::new(480, 234, 696, 314),
 ];
-pub const GEN_STATION: Rect = Rect::new(24, 360, 696, 462);
-pub const GEN_LENGTH: Rect = Rect::new(24, 526, 696, 628);
+pub const GEN_STATION: Rect = Rect::new(24, 380, 696, 482);
+pub const GEN_LENGTH: Rect = Rect::new(24, 546, 696, 648);
 pub const GEN_COUNT: [Rect; 4] = [
-    Rect::new(24, 692, 152, 774),
-    Rect::new(164, 692, 268, 774),
-    Rect::new(452, 692, 556, 774),
-    Rect::new(568, 692, 696, 774),
+    Rect::new(24, 712, 152, 794),
+    Rect::new(164, 712, 268, 794),
+    Rect::new(452, 712, 556, 794),
+    Rect::new(568, 712, 696, 794),
 ];
-pub const GEN_SUBMIT: Rect = Rect::new(24, 830, 696, 932);
-pub const GEN_STOP: Rect = Rect::new(24, 954, 696, 1038);
+pub const GEN_SUBMIT: Rect = Rect::new(24, 850, 696, 952);
+pub const GEN_STOP: Rect = Rect::new(24, 974, 696, 1058);
 
 pub const LENGTHS: [Option<u32>; 12] = [
     None,
@@ -262,7 +262,7 @@ fn draw_header(c: &mut Canvas, f: &Fonts, s: &UiState, left_label: &str, title: 
 
     let tf = f.bold(34.0);
     let max_w = if show_search { 386 } else { 446 };
-    tf.draw(c, &tf.fit(title, max_w), 156, 78, t.ink);
+    tf.draw(c, &tf.fit(title, max_w), 156, 122, t.ink);
 
     // Subtle link indicator dot + label under title
     let (dot_col, link_txt) = match s.link {
@@ -270,10 +270,10 @@ fn draw_header(c: &mut Canvas, f: &Fonts, s: &UiState, left_label: &str, title: 
         LinkMode::Relay => (t.ink, "Mac Relay"),
         LinkMode::Offline => (t.muted, "Offline"),
     };
-    c.circle(164.0, 102.0, 5.5, dot_col);
+    c.circle(164.0, 146.0, 5.5, dot_col);
     let sf = f.regular(19.0);
     let sub = if !s.sync_msg.is_empty() { s.sync_msg } else { link_txt };
-    sf.draw(c, &sf.fit(sub, max_w - 18), 178, 109, t.muted);
+    sf.draw(c, &sf.fit(sub, max_w - 18), 178, 153, t.muted);
 
     // Theme toggle button
     style::outline(c, THEME_BTN, 18.0, t.border, t.surface);
@@ -578,7 +578,7 @@ fn draw_generate(c: &mut Canvas, f: &Fonts, s: &UiState) {
         return;
     }
 
-    f.regular(24.0).draw(c, "Generates on your Mac's Locomo Music & saves to Moto.", 26, 174, t.muted);
+    f.regular(24.0).draw(c, "Generates on your Mac's Locomo Music & saves to Moto.", 26, 204, t.muted);
 
     for (i, title) in ["One Song", "Continuous", "Overnight"].iter().enumerate() {
         style::pill(c, GEN_MODES[i], 18.0, s.gen_mode == i, t);
@@ -593,29 +593,29 @@ fn draw_generate(c: &mut Canvas, f: &Fonts, s: &UiState) {
     }
 
     if s.gen_mode == 2 {
-        let info = Rect::new(24, 340, 696, 520);
+        let info = Rect::new(24, 360, 696, 540);
         style::outline(c, info, 22.0, t.border, t.card);
         f.bold(28.0).draw(c, "Overnight Batch on Mac", info.x0 + 28, info.y0 + 60, t.ink);
         f.regular(23.0).draw(c, "Creates 5 new songs per station while", info.x0 + 28, info.y0 + 106, t.muted);
         f.regular(23.0).draw(c, "your Mac is idle and plugged in.", info.x0 + 28, info.y0 + 140, t.muted);
     } else {
-        f.bold(21.0).draw(c, "STATION", 28, 344, t.muted);
+        f.bold(21.0).draw(c, "STATION", 28, 364, t.muted);
         style::outline(c, GEN_STATION, 20.0, t.border, t.card);
         f.bold(28.0).draw(c, STATIONS[s.gen_station], GEN_STATION.x0 + 24, GEN_STATION.y0 + 62, t.ink);
         f.bold(28.0).draw(c, "›", GEN_STATION.x1 - 36, GEN_STATION.y0 + 62, t.muted);
 
-        f.bold(21.0).draw(c, "SONG LENGTH", 28, 510, t.muted);
+        f.bold(21.0).draw(c, "SONG LENGTH", 28, 530, t.muted);
         style::outline(c, GEN_LENGTH, 20.0, t.border, t.card);
         f.bold(28.0).draw(c, &length_label(LENGTHS[s.gen_length]), GEN_LENGTH.x0 + 24, GEN_LENGTH.y0 + 62, t.ink);
         f.bold(28.0).draw(c, "›", GEN_LENGTH.x1 - 36, GEN_LENGTH.y0 + 62, t.muted);
 
         if s.gen_mode == 1 {
-            f.bold(21.0).draw(c, "AUTOMATIC SONGS", 28, 676, t.muted);
+            f.bold(21.0).draw(c, "AUTOMATIC SONGS", 28, 696, t.muted);
             for (i, lbl) in ["−10", "−1", "+1", "+10"].iter().enumerate() {
                 style::outline(c, GEN_COUNT[i], 18.0, t.border, t.card);
                 f.bold(24.0).centered(c, lbl, GEN_COUNT[i].x0, GEN_COUNT[i].x1, GEN_COUNT[i].y0 + 50, t.ink);
             }
-            f.bold(40.0).centered(c, &s.gen_count.to_string(), 274, 446, 748, t.ink);
+            f.bold(40.0).centered(c, &s.gen_count.to_string(), 274, 446, 768, t.ink);
         }
     }
 
@@ -634,7 +634,7 @@ fn draw_generate(c: &mut Canvas, f: &Fonts, s: &UiState) {
     }
 
     // Live Mac status card
-    let st_box = Rect::new(24, 1076, 696, 1210);
+    let st_box = Rect::new(24, 1096, 696, 1230);
     style::outline(c, st_box, 20.0, t.line, t.card);
     f.bold(20.0).draw(c, "MAC STATUS", st_box.x0 + 22, st_box.y0 + 38, t.muted);
     let msg = if s.mac_status.is_empty() {
@@ -740,9 +740,9 @@ fn draw_now_playing(c: &mut Canvas, f: &Fonts, s: &UiState) {
     f.medium(22.0).centered(c, "⌄ Back", NP_COLLAPSE.x0, NP_COLLAPSE.x1, NP_COLLAPSE.y0 + 42, t.ink);
 
     let station_hdr = s.current_track.map(|tr| tr.station.as_str()).unwrap_or("Locomo Music");
-    f.bold(22.0).centered(c, "NOW PLAYING", 160, 550, 62, t.muted);
+    f.bold(22.0).centered(c, "NOW PLAYING", 160, 550, 104, t.muted);
     let sf = f.medium(24.0);
-    sf.centered(c, &sf.fit(station_hdr, 380), 160, 550, 94, t.ink);
+    sf.centered(c, &sf.fit(station_hdr, 380), 160, 550, 136, t.ink);
 
     style::outline(c, THEME_BTN, 18.0, t.border, t.surface);
     style::theme_icon(
@@ -755,7 +755,7 @@ fn draw_now_playing(c: &mut Canvas, f: &Fonts, s: &UiState) {
     );
 
     // Centerpiece: Large spinning Locomo vinyl record
-    style::record(c, 360.0, 420.0, 232.0, s.vinyl_angle, t);
+    style::record(c, 360.0, 438.0, 230.0, s.vinyl_angle, t);
 
     // 16-band live spectrum visualizer
     let spec_y = 816;
