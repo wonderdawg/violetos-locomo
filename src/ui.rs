@@ -4,6 +4,7 @@
 //! persistent Mini-Player, Full-Screen Now Playing with rotating vinyl & spectrum,
 //! and Mac Generate Studio).
 use crate::{
+    artwork,
     library::{Track, STATIONS},
     player::BANDS,
     style::{self, fmt_time, Theme},
@@ -178,12 +179,12 @@ pub fn list_bottom(has_mini: bool, has_kb: bool) -> i32 {
 
 /// Geometry of Stations grid content (in virtual scroll coordinates starting at y=0).
 pub const FAV_HERO_Y: i32 = 10;
-pub const FAV_HERO_H: i32 = 176;
-pub const ALL_ROW_Y: i32 = 202;
+pub const FAV_HERO_H: i32 = 186;
+pub const ALL_ROW_Y: i32 = 210;
 pub const ALL_ROW_H: i32 = 84;
-pub const GRID_TOP_Y: i32 = 340;
+pub const GRID_TOP_Y: i32 = 346;
 pub const CARD_W: i32 = 326;
-pub const CARD_H: i32 = 172;
+pub const CARD_H: i32 = 196;
 pub const CARD_GAP: i32 = 20;
 
 pub fn stations_content_height() -> i32 {
@@ -316,12 +317,12 @@ fn draw_stations(c: &mut Canvas, f: &Fonts, s: &UiState) {
 
     c.set_clip(Rect::new(0, CONTENT_TOP, W as i32, bottom));
 
-    // 1. Favorites Hero Card (bold inverted signature card!)
+    // 1. Favorites Hero Card (bold inverted signature card with real headphones-heart art!)
     let hero = fav_hero_rect(sc);
     if hero.y1 > CONTENT_TOP && hero.y0 < bottom {
         c.round_rect(hero, 24.0, t.active_bg);
-        style::heart(c, (hero.x0 + 54) as f32, (hero.y0 + 56) as f32, 22.0, true, t.active_fg, t.active_bg);
-        f.bold(38.0).draw(c, "Favorites", hero.x0 + 92, hero.y0 + 68, t.active_fg);
+        artwork::draw_art(c, artwork::ART_FAVORITES, hero.x0 + 18, hero.y0 + 14, 1, t.active_fg);
+        f.bold(38.0).draw(c, "Favorites", hero.x0 + 126, hero.y0 + 64, t.active_fg);
 
         let fav_total = s.tracks.iter().filter(|tr| tr.favorite).count();
         let fav_local = s.tracks.iter().filter(|tr| tr.favorite && s.local_ids.contains(&tr.id)).count();
@@ -332,16 +333,16 @@ fn draw_stations(c: &mut Canvas, f: &Fonts, s: &UiState) {
         } else {
             format!("{fav_total} songs · {fav_local} on Moto")
         };
-        f.regular(23.0).draw(c, &sub, hero.x0 + 30, hero.y0 + 132, t.active_fg);
+        f.regular(23.0).draw(c, &sub, hero.x0 + 126, hero.y0 + 104, t.active_fg);
 
         // Visual download progress bar inside Favorites hero card
         if fav_total > 0 {
-            let bar = Rect::new(hero.x0 + 30, hero.y0 + 148, hero.x0 + 340, hero.y0 + 158);
-            c.round_rect(bar, 5.0, t.border);
+            let bar = Rect::new(hero.x0 + 26, hero.y0 + 148, hero.x0 + 340, hero.y0 + 160);
+            c.round_rect(bar, 6.0, t.border);
             let frac = (fav_local as f32 / fav_total as f32).clamp(0.0, 1.0);
             let fw = (bar.width() as f32 * frac) as i32;
             if fw > 4 {
-                c.round_rect(Rect::new(bar.x0, bar.y0, bar.x0 + fw, bar.y1), 5.0, t.active_fg);
+                c.round_rect(Rect::new(bar.x0, bar.y0, bar.x0 + fw, bar.y1), 6.0, t.active_fg);
             }
         }
 
@@ -377,33 +378,36 @@ fn draw_stations(c: &mut Canvas, f: &Fonts, s: &UiState) {
         f.bold(26.0).draw(c, "STATIONS", 26, sec_y, t.muted);
     }
 
-    // 3. 2-Column Station Cards Grid
+    // 3. 2-Column Station Cards Grid with real Mac Locomo monochrome illustrations
     for (i, &name) in STATIONS.iter().enumerate() {
         let r = station_card_rect(i, sc);
         if r.y1 < CONTENT_TOP || r.y0 > bottom {
             continue;
         }
-        style::outline(c, r, 22.0, t.border, t.card);
-        style::station_emblem(c, i, (r.x0 + 48) as f32, (r.y0 + 52) as f32, 24.0, t.ink, t.card);
+        let is_playing_here = s.is_playing && s.current_track.is_some_and(|ct| ct.station == name);
+        style::outline(c, r, 22.0, if is_playing_here { t.ink } else { t.border }, t.card);
+        artwork::draw_art(c, i, r.x0 + 18, r.y0 + 14, 1, t.ink);
 
         let count = s.tracks.iter().filter(|tr| tr.station == name).count();
         let unplayed = s.tracks.iter().filter(|tr| tr.station == name && !tr.played).count();
 
-        if unplayed > 0 {
+        if is_playing_here {
+            style::locomo_orbit(c, (r.x1 - 36) as f32, (r.y0 + 36) as f32, 16.0, s.vinyl_angle, t.ink, t.border);
+        } else if unplayed > 0 {
             let badge = Rect::new(r.x1 - 80, r.y0 + 16, r.x1 - 16, r.y0 + 48);
             c.round_rect(badge, 14.0, t.active_bg);
             f.bold(17.0).centered(c, "NEW", badge.x0, badge.x1, badge.y0 + 22, t.active_fg);
         }
 
         let nf = f.bold(25.0);
-        nf.draw(c, &nf.fit(name, r.width() - 36), r.x0 + 20, r.y1 - 48, t.ink);
+        nf.draw(c, &nf.fit(name, r.width() - 36), r.x0 + 20, r.y1 - 46, t.ink);
         let cf = f.regular(20.0);
         let sub = if count == 1 {
             "1 song".to_string()
         } else {
             format!("{count} songs")
         };
-        cf.draw(c, &sub, r.x0 + 20, r.y1 - 18, t.muted);
+        cf.draw(c, &sub, r.x0 + 20, r.y1 - 16, t.muted);
     }
 
     draw_scrollbar(c, CONTENT_TOP, bottom, s.scroll, s.max_scroll, t);
@@ -420,6 +424,10 @@ fn draw_playlist(c: &mut Canvas, f: &Fonts, s: &UiState, kind: &PlaylistKind) {
     c.set_clip(Rect::new(0, PL_LIST_TOP, W as i32, bottom));
 
     if s.filtered.is_empty() {
+        artwork::draw_art(c, artwork::ART_CHARACTER, (W as i32 - 192) / 2, PL_LIST_TOP + 80, 2, t.ink);
+        if s.tracks.is_empty() {
+            style::locomo_orbit(c, W as f32 * 0.5, (PL_LIST_TOP + 320) as f32, 20.0, s.vinyl_angle, t.ink, t.border);
+        }
         let msg = if s.tracks.is_empty() {
             "Syncing library from your Mac…"
         } else if !s.query.is_empty() {
@@ -427,7 +435,7 @@ fn draw_playlist(c: &mut Canvas, f: &Fonts, s: &UiState, kind: &PlaylistKind) {
         } else {
             "No songs here yet. Tap + Generate!"
         };
-        f.regular(26.0).centered(c, msg, 36, W as i32 - 36, PL_LIST_TOP + 120, t.muted);
+        f.regular(26.0).centered(c, msg, 36, W as i32 - 36, PL_LIST_TOP + 380, t.muted);
     } else {
         let first = ((sc - 20).max(0) / PL_ROW_H) as usize;
         let visible = ((bottom - PL_LIST_TOP) / PL_ROW_H + 3) as usize;
@@ -754,8 +762,17 @@ fn draw_now_playing(c: &mut Canvas, f: &Fonts, s: &UiState) {
         t.surface,
     );
 
-    // Centerpiece: Large spinning Locomo vinyl record
-    style::record(c, 360.0, 438.0, 230.0, s.vinyl_angle, t);
+    // Centerpiece: Mac Locomo .now-playing-card with real 288x288 station illustration + orbit animation
+    let np_card = Rect::new(56, 178, 664, 650);
+    style::outline(c, np_card, 28.0, t.border, t.card);
+    let art_idx = s
+        .current_track
+        .and_then(|tr| STATIONS.iter().position(|&st| st == tr.station))
+        .unwrap_or(artwork::ART_CHARACTER);
+    artwork::draw_art(c, art_idx, (W as i32 - 288) / 2, np_card.y0 + 92, 3, t.ink);
+    if s.is_playing || s.downloading_id.is_some() {
+        style::locomo_orbit(c, (np_card.x1 - 44) as f32, (np_card.y0 + 44) as f32, 18.0, s.vinyl_angle, t.ink, t.border);
+    }
 
     // 16-band live spectrum visualizer
     let spec_y = 816;

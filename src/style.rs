@@ -262,6 +262,15 @@ pub fn station_emblem(c: &mut Canvas, index: usize, cx: f32, cy: f32, r: f32, co
     }
 }
 
+/// Draw Mac Locomo's signature `@keyframes locomo-orbit` animated spinner centered at (cx, cy).
+pub fn locomo_orbit(c: &mut Canvas, cx: f32, cy: f32, radius: f32, angle: f32, color: Color, subtle: Color) {
+    c.ring(cx, cy, radius, 2.5, subtle);
+    let (s, co) = angle.sin_cos();
+    c.circle(cx + co * radius, cy + s * radius, (radius * 0.22).clamp(4.0, 9.0), color);
+    let (s2, co2) = (angle - 0.55).sin_cos();
+    c.circle(cx + co2 * radius, cy + s2 * radius, (radius * 0.13).clamp(2.5, 5.5), subtle);
+}
+
 pub fn fmt_time(ms: u64) -> String {
     let secs = ms / 1000;
     format!("{}:{:02}", secs / 60, secs % 60)

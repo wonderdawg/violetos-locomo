@@ -2,6 +2,7 @@
 //! Smooth momentum-scrolling Stations & Playlists, persistent local MP3 storage in
 //! /data/music/tracks/, dual-path Mac sync (fast LAN Wi-Fi + remote Chariot relay),
 //! and Mac-powered song generation.
+mod artwork;
 mod library;
 mod player;
 mod style;
@@ -736,12 +737,11 @@ fn main() {
         }
 
         let is_playing = player.as_ref().is_some_and(|p| p.is_playing());
-        if is_playing && last_draw.elapsed() >= Duration::from_millis(80) {
-            vinyl_angle = (vinyl_angle + 0.08) % std::f32::consts::TAU;
+        let animating = is_playing || downloading_id.is_some();
+        if animating && last_draw.elapsed() >= Duration::from_millis(70) {
+            vinyl_angle = (vinyl_angle + 0.14) % std::f32::consts::TAU;
             eq_phase = eq_phase.wrapping_add(1);
-            if view == View::NowPlaying || matches!(view, View::Playlist(_)) || current_id.is_some() {
-                dirty = true;
-            }
+            dirty = true;
         }
 
         if dirty && (dragging || velocity.abs() > 0.4 || last_draw.elapsed() >= Duration::from_millis(33)) {
