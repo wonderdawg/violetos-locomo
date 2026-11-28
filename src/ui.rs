@@ -254,12 +254,16 @@ pub fn draw(c: &mut Canvas, f: &Fonts, s: &UiState) {
     }
 }
 
+fn center_y(r: Rect, face: &violet::Face) -> i32 {
+    (r.y0 + r.y1 + face.ascent() + face.descent()) / 2
+}
+
 fn draw_header(c: &mut Canvas, f: &Fonts, s: &UiState, left_label: &str, title: &str, show_search: bool) {
     let t = &s.theme;
     c.fill(Rect::new(0, 0, W as i32, CONTENT_TOP), t.surface);
     style::outline(c, HOME_BTN, 20.0, t.border, t.surface);
     let lf = f.medium(22.0);
-    lf.centered(c, left_label, HOME_BTN.x0, HOME_BTN.x1, HOME_BTN.y0 + 42, t.ink);
+    lf.centered(c, left_label, HOME_BTN.x0, HOME_BTN.x1, center_y(HOME_BTN, &lf), t.ink);
 
     let tf = f.bold(34.0);
     let max_w = if show_search { 386 } else { 446 };
@@ -350,26 +354,32 @@ fn draw_stations(c: &mut Canvas, f: &Fonts, s: &UiState) {
         if fav_total > fav_local {
             let sr = fav_hero_sync_rect(sc);
             style::outline(c, sr, 18.0, t.active_fg, t.active_bg);
-            f.medium(22.0).centered(c, "Save All", sr.x0, sr.x1, sr.y0 + 37, t.active_fg);
+            let sf = f.medium(22.0);
+            sf.centered(c, "Save All", sr.x0, sr.x1, center_y(sr, &sf), t.active_fg);
         }
 
-        // Play pill
+        // Play pill (horizontally + vertically centered icon + text)
         let pr = fav_hero_play_rect(sc);
         c.round_rect(pr, 18.0, t.active_fg);
-        style::play_icon(c, (pr.x0 + 36) as f32, (pr.y0 + pr.y1) as f32 * 0.5, 11.0, t.active_bg);
-        f.bold(23.0).draw(c, "Play", pr.x0 + 58, pr.y0 + 37, t.active_bg);
+        let pf = f.bold(23.0);
+        let pw = pf.width("Play");
+        let group_w = 22 + 8 + pw;
+        let gx = pr.x0 + (pr.width() - group_w) / 2;
+        style::play_icon(c, (gx + 10) as f32, (pr.y0 + pr.y1) as f32 * 0.5, 10.0, t.active_bg);
+        pf.draw(c, "Play", gx + 30, center_y(pr, &pf), t.active_bg);
     }
 
     // 2. All Songs quick row
     let all_r = all_songs_rect(sc);
     if all_r.y1 > CONTENT_TOP && all_r.y0 < bottom {
         style::outline(c, all_r, 20.0, t.border, t.card);
-        f.bold(27.0).draw(c, "All Songs", all_r.x0 + 26, all_r.y0 + 52, t.ink);
+        let af = f.bold(27.0);
+        af.draw(c, "All Songs", all_r.x0 + 26, center_y(all_r, &af), t.ink);
         let total = s.tracks.len();
         let local = s.local_ids.len();
         let meta = format!("{total} tracks · {local} on Moto  ›");
         let mf = f.regular(22.0);
-        mf.draw(c, &meta, all_r.x1 - 24 - mf.width(&meta), all_r.y0 + 51, t.muted);
+        mf.draw(c, &meta, all_r.x1 - 24 - mf.width(&meta), center_y(all_r, &mf), t.muted);
     }
 
     // Section heading
@@ -396,7 +406,8 @@ fn draw_stations(c: &mut Canvas, f: &Fonts, s: &UiState) {
         } else if unplayed > 0 {
             let badge = Rect::new(r.x1 - 80, r.y0 + 16, r.x1 - 16, r.y0 + 48);
             c.round_rect(badge, 14.0, t.active_bg);
-            f.bold(17.0).centered(c, "NEW", badge.x0, badge.x1, badge.y0 + 22, t.active_fg);
+            let bf = f.bold(17.0);
+            bf.centered(c, "NEW", badge.x0, badge.x1, center_y(badge, &bf), t.active_fg);
         }
 
         let nf = f.bold(25.0);
@@ -519,25 +530,30 @@ fn draw_playlist(c: &mut Canvas, f: &Fonts, s: &UiState, kind: &PlaylistKind) {
             c,
             &qf.fit(q, SEARCH_BAR.width() - 32),
             SEARCH_BAR.x0 + 18,
-            SEARCH_BAR.y0 + 44,
+            center_y(SEARCH_BAR, &qf),
             if s.query.is_empty() { t.muted } else { t.ink },
         );
         c.round_rect(SEARCH_DONE, 18.0, t.active_bg);
-        f.bold(23.0).centered(c, "Done", SEARCH_DONE.x0, SEARCH_DONE.x1, SEARCH_DONE.y0 + 44, t.active_fg);
+        let df = f.bold(23.0);
+        df.centered(c, "Done", SEARCH_DONE.x0, SEARCH_DONE.x1, center_y(SEARCH_DONE, &df), t.active_fg);
     } else {
-        // Play button
+        // Play button (centered icon + text)
         c.round_rect(PL_PLAY_BTN, 20.0, t.active_bg);
-        style::play_icon(c, (PL_PLAY_BTN.x0 + 44) as f32, (PL_PLAY_BTN.y0 + PL_PLAY_BTN.y1) as f32 * 0.5, 11.0, t.active_fg);
-        f.bold(24.0).draw(c, "Play", PL_PLAY_BTN.x0 + 68, PL_PLAY_BTN.y0 + 44, t.active_fg);
+        let pf = f.bold(24.0);
+        let group_w = 22 + 10 + pf.width("Play");
+        let gx = PL_PLAY_BTN.x0 + (PL_PLAY_BTN.width() - group_w) / 2;
+        style::play_icon(c, (gx + 10) as f32, (PL_PLAY_BTN.y0 + PL_PLAY_BTN.y1) as f32 * 0.5, 11.0, t.active_fg);
+        pf.draw(c, "Play", gx + 32, center_y(PL_PLAY_BTN, &pf), t.active_fg);
 
         // Shuffle button
         style::pill(c, PL_SHUFFLE_BTN, 20.0, s.shuffle, t);
-        f.bold(23.0).centered(
+        let shf = f.bold(23.0);
+        shf.centered(
             c,
             if s.shuffle { "Shuffle On" } else { "Shuffle" },
             PL_SHUFFLE_BTN.x0,
             PL_SHUFFLE_BTN.x1,
-            PL_SHUFFLE_BTN.y0 + 44,
+            center_y(PL_SHUFFLE_BTN, &shf),
             if s.shuffle { t.active_fg } else { t.ink },
         );
 
@@ -548,7 +564,8 @@ fn draw_playlist(c: &mut Canvas, f: &Fonts, s: &UiState, kind: &PlaylistKind) {
             PlaylistKind::AllSongs => "Refresh",
         };
         style::outline(c, PL_ACTION_BTN, 20.0, t.border, t.card);
-        f.bold(23.0).centered(c, right_label, PL_ACTION_BTN.x0, PL_ACTION_BTN.x1, PL_ACTION_BTN.y0 + 44, t.ink);
+        let rf = f.bold(23.0);
+        rf.centered(c, right_label, PL_ACTION_BTN.x0, PL_ACTION_BTN.x1, center_y(PL_ACTION_BTN, &rf), t.ink);
     }
     c.fill(Rect::new(24, PL_LIST_TOP - 2, W as i32 - 24, PL_LIST_TOP), t.line);
 
@@ -577,7 +594,8 @@ fn draw_generate(c: &mut Canvas, f: &Fonts, s: &UiState) {
                 length_label(LENGTHS[i])
             };
             style::pill(c, r, 18.0, selected, t);
-            f.medium(26.0).draw(c, &label, r.x0 + 26, r.y0 + 52, if selected { t.active_fg } else { t.ink });
+            let lf = f.medium(26.0);
+            lf.draw(c, &label, r.x0 + 26, center_y(r, &lf), if selected { t.active_fg } else { t.ink });
         }
         draw_scrollbar(c, CONTENT_TOP, bottom, s.picker_scroll, s.max_scroll, t);
         c.reset_clip();
@@ -590,12 +608,13 @@ fn draw_generate(c: &mut Canvas, f: &Fonts, s: &UiState) {
 
     for (i, title) in ["One Song", "Continuous", "Overnight"].iter().enumerate() {
         style::pill(c, GEN_MODES[i], 18.0, s.gen_mode == i, t);
-        f.bold(23.0).centered(
+        let mf = f.bold(23.0);
+        mf.centered(
             c,
             title,
             GEN_MODES[i].x0,
             GEN_MODES[i].x1,
-            GEN_MODES[i].y0 + 48,
+            center_y(GEN_MODES[i], &mf),
             if s.gen_mode == i { t.active_fg } else { t.ink },
         );
     }
@@ -609,21 +628,24 @@ fn draw_generate(c: &mut Canvas, f: &Fonts, s: &UiState) {
     } else {
         f.bold(21.0).draw(c, "STATION", 28, 364, t.muted);
         style::outline(c, GEN_STATION, 20.0, t.border, t.card);
-        f.bold(28.0).draw(c, STATIONS[s.gen_station], GEN_STATION.x0 + 24, GEN_STATION.y0 + 62, t.ink);
-        f.bold(28.0).draw(c, "›", GEN_STATION.x1 - 36, GEN_STATION.y0 + 62, t.muted);
+        let gf = f.bold(28.0);
+        gf.draw(c, STATIONS[s.gen_station], GEN_STATION.x0 + 24, center_y(GEN_STATION, &gf), t.ink);
+        gf.draw(c, "›", GEN_STATION.x1 - 36, center_y(GEN_STATION, &gf), t.muted);
 
         f.bold(21.0).draw(c, "SONG LENGTH", 28, 530, t.muted);
         style::outline(c, GEN_LENGTH, 20.0, t.border, t.card);
-        f.bold(28.0).draw(c, &length_label(LENGTHS[s.gen_length]), GEN_LENGTH.x0 + 24, GEN_LENGTH.y0 + 62, t.ink);
-        f.bold(28.0).draw(c, "›", GEN_LENGTH.x1 - 36, GEN_LENGTH.y0 + 62, t.muted);
+        gf.draw(c, &length_label(LENGTHS[s.gen_length]), GEN_LENGTH.x0 + 24, center_y(GEN_LENGTH, &gf), t.ink);
+        gf.draw(c, "›", GEN_LENGTH.x1 - 36, center_y(GEN_LENGTH, &gf), t.muted);
 
         if s.gen_mode == 1 {
             f.bold(21.0).draw(c, "AUTOMATIC SONGS", 28, 696, t.muted);
+            let cf = f.bold(24.0);
             for (i, lbl) in ["−10", "−1", "+1", "+10"].iter().enumerate() {
                 style::outline(c, GEN_COUNT[i], 18.0, t.border, t.card);
-                f.bold(24.0).centered(c, lbl, GEN_COUNT[i].x0, GEN_COUNT[i].x1, GEN_COUNT[i].y0 + 50, t.ink);
+                cf.centered(c, lbl, GEN_COUNT[i].x0, GEN_COUNT[i].x1, center_y(GEN_COUNT[i], &cf), t.ink);
             }
-            f.bold(40.0).centered(c, &s.gen_count.to_string(), 274, 446, 768, t.ink);
+            let nf = f.bold(40.0);
+            nf.centered(c, &s.gen_count.to_string(), 274, 446, center_y(GEN_COUNT[0], &nf), t.ink);
         }
     }
 
@@ -633,12 +655,14 @@ fn draw_generate(c: &mut Canvas, f: &Fonts, s: &UiState) {
         _ => "Arm Overnight Batch",
     };
     c.round_rect(GEN_SUBMIT, 24.0, t.active_bg);
-    f.bold(28.0).centered(c, submit_label, GEN_SUBMIT.x0, GEN_SUBMIT.x1, GEN_SUBMIT.y0 + 60, t.active_fg);
+    let subf = f.bold(28.0);
+    subf.centered(c, submit_label, GEN_SUBMIT.x0, GEN_SUBMIT.x1, center_y(GEN_SUBMIT, &subf), t.active_fg);
 
     if s.gen_mode != 0 {
         style::outline(c, GEN_STOP, 20.0, t.danger, t.surface);
         let stop_lbl = if s.gen_mode == 1 { "Stop Generation on Mac" } else { "Disarm Overnight Batch" };
-        f.bold(24.0).centered(c, stop_lbl, GEN_STOP.x0, GEN_STOP.x1, GEN_STOP.y0 + 50, t.danger);
+        let stf = f.bold(24.0);
+        stf.centered(c, stop_lbl, GEN_STOP.x0, GEN_STOP.x1, center_y(GEN_STOP, &stf), t.danger);
     }
 
     // Live Mac status card
@@ -727,14 +751,15 @@ fn draw_nav(c: &mut Canvas, f: &Fonts, s: &UiState) {
         View::Generate => 1,
         View::NowPlaying => 2,
     };
+    let nf = f.bold(24.0);
     for (i, label) in ["Stations", "Generate", "Playing"].iter().enumerate() {
         style::pill(c, NAV_TABS[i], 20.0, active_tab == i, t);
-        f.bold(24.0).centered(
+        nf.centered(
             c,
             label,
             NAV_TABS[i].x0,
             NAV_TABS[i].x1,
-            NAV_TABS[i].y0 + 48,
+            center_y(NAV_TABS[i], &nf),
             if active_tab == i { t.active_fg } else { t.ink },
         );
     }
@@ -745,7 +770,8 @@ fn draw_now_playing(c: &mut Canvas, f: &Fonts, s: &UiState) {
 
     // Header
     style::outline(c, NP_COLLAPSE, 20.0, t.border, t.surface);
-    f.medium(22.0).centered(c, "⌄ Back", NP_COLLAPSE.x0, NP_COLLAPSE.x1, NP_COLLAPSE.y0 + 42, t.ink);
+    let bf = f.medium(22.0);
+    bf.centered(c, "⌄ Back", NP_COLLAPSE.x0, NP_COLLAPSE.x1, center_y(NP_COLLAPSE, &bf), t.ink);
 
     let station_hdr = s.current_track.map(|tr| tr.station.as_str()).unwrap_or("Locomo Music");
     f.bold(22.0).centered(c, "NOW PLAYING", 160, 550, 104, t.muted);
@@ -826,8 +852,9 @@ fn draw_now_playing(c: &mut Canvas, f: &Fonts, s: &UiState) {
     tf.draw(c, &total, bar.x1 - tf.width(&total), 1044, t.muted);
 
     // Transport controls
+    let tf20 = f.bold(20.0);
     style::pill(c, NP_SHUFFLE, 20.0, s.shuffle, t);
-    f.bold(20.0).centered(c, "SHF", NP_SHUFFLE.x0, NP_SHUFFLE.x1, NP_SHUFFLE.y0 + 58, if s.shuffle { t.active_fg } else { t.ink });
+    tf20.centered(c, "SHF", NP_SHUFFLE.x0, NP_SHUFFLE.x1, center_y(NP_SHUFFLE, &tf20), if s.shuffle { t.active_fg } else { t.ink });
 
     style::outline(c, NP_PREV, 24.0, t.border, t.card);
     style::prev_icon(c, (NP_PREV.x0 + NP_PREV.x1) as f32 * 0.5, (NP_PREV.y0 + NP_PREV.y1) as f32 * 0.5, 22.0, t.ink);
@@ -849,11 +876,12 @@ fn draw_now_playing(c: &mut Canvas, f: &Fonts, s: &UiState) {
         _ => "REP",
     };
     style::pill(c, NP_REPEAT, 20.0, rep_active, t);
-    f.bold(20.0).centered(c, rep_lbl, NP_REPEAT.x0, NP_REPEAT.x1, NP_REPEAT.y0 + 58, if rep_active { t.active_fg } else { t.ink });
+    tf20.centered(c, rep_lbl, NP_REPEAT.x0, NP_REPEAT.x1, center_y(NP_REPEAT, &tf20), if rep_active { t.active_fg } else { t.ink });
 
     // Volume bar (0..15)
+    let vf30 = f.bold(30.0);
     style::outline(c, NP_VOL_MINUS, 18.0, t.border, t.card);
-    f.bold(30.0).centered(c, "−", NP_VOL_MINUS.x0, NP_VOL_MINUS.x1, NP_VOL_MINUS.y0 + 46, t.ink);
+    vf30.centered(c, "−", NP_VOL_MINUS.x0, NP_VOL_MINUS.x1, center_y(NP_VOL_MINUS, &vf30), t.ink);
 
     let vtrack = Rect::new(NP_VOL_BAR.x0, 1326, NP_VOL_BAR.x1, 1338);
     c.round_rect(vtrack, 6.0, t.line);
@@ -864,7 +892,7 @@ fn draw_now_playing(c: &mut Canvas, f: &Fonts, s: &UiState) {
     c.circle((vtrack.x0 + vfill) as f32, 1332.0, 13.0, t.ink);
 
     style::outline(c, NP_VOL_PLUS, 18.0, t.border, t.card);
-    f.bold(30.0).centered(c, "+", NP_VOL_PLUS.x0, NP_VOL_PLUS.x1, NP_VOL_PLUS.y0 + 46, t.ink);
+    vf30.centered(c, "+", NP_VOL_PLUS.x0, NP_VOL_PLUS.x1, center_y(NP_VOL_PLUS, &vf30), t.ink);
 
     // Sync / status footer
     if !s.sync_msg.is_empty() {
