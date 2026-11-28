@@ -1,0 +1,301 @@
+//! Local MP3 decoder (symphonia) -> 48 kHz stereo PCM -> /dev/violet/audio + 16-band spectrum.
+use std::fs::File;
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering::Relaxed};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use symphonia::core::audio::SampleBuffer;
+use symphonia::core::codecs::DecoderOptions;
+use symphonia::core::errors::Error as SymError;
+use symphonia::core::formats::FormatOptions;
+use symphonia::core::io::MediaSourceStream;
+use symphonia::core::meta::MetadataOptions;
+use symphonia::core::probe::Hint;
+
+pub const BANDS: usize = 16;
+const VIOLET_AUDIO_NONBLOCK: i32 = 0o4000; // Linux ARM O_NONBLOCK
+
+pub struct Player {
+    audio: Arc<Mutex<File>>,
+    pub playing_id: Option<String>,
+    frames: Arc<AtomicI64>,
+    pub paused: Arc<AtomicBool>,
+    pub failure: Arc<Mutex<String>>,
+    bands: Arc<[AtomicU32; BANDS]>,
+    stop: Option<Arc<AtomicBool>>,
+    pub finished: Receiver<String>,
+}
+
+impl Player {
+    pub fn new() -> io::Result<Player> {
+        let audio = File::options()
+            .write(true)
+            .custom_flags(VIOLET_AUDIO_NONBLOCK)
+            .open("/dev/violet/audio")?;
+        let (_, finished) = mpsc::channel();
+        Ok(Player {
+            audio: Arc::new(Mutex::new(audio)),
+            playing_id: None,
+            frames: Arc::new(AtomicI64::new(0)),
+            paused: Arc::new(AtomicBool::new(false)),
+            failure: Arc::new(Mutex::new(String::new())),
+            bands: Arc::new(Default::default()),
+            stop: None,
+            finished,
+        })
+    }
+
+    pub fn stop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            stop.store(true, Relaxed);
+        }
+        self.playing_id = None;
+        self.paused.store(false, Relaxed);
+    }
+
+    pub fn play_file(&mut self, id: String, path: PathBuf) {
+        self.stop();
+        let stop = Arc::new(AtomicBool::new(false));
+        self.playing_id = Some(id.clone());
+        self.frames = Arc::new(AtomicI64::new(0));
+        self.paused = Arc::new(AtomicBool::new(false));
+        self.failure = Arc::new(Mutex::new(String::new()));
+        self.bands = Arc::new(Default::default());
+        let (finished_tx, finished_rx) = mpsc::channel();
+        self.finished = finished_rx;
+
+        let (audio, frames, paused, failure, bands, s) = (
+            self.audio.clone(),
+            self.frames.clone(),
+            self.paused.clone(),
+            self.failure.clone(),
+            self.bands.clone(),
+            stop.clone(),
+        );
+        thread::spawn(move || {
+            let ended = match File::open(&path) {
+                Ok(file) => decode(file, &s, &audio, &frames, &paused, &bands, &failure),
+                Err(e) => {
+                    *failure.lock().unwrap() = format!("Could not open track: {e}");
+                    false
+                }
+            };
+            s.store(true, Relaxed);
+            if ended {
+                let _ = finished_tx.send(id);
+            }
+        });
+        self.stop = Some(stop);
+    }
+
+    pub fn position_ms(&self) -> u64 {
+        let secs = (self.frames.load(Relaxed) as f32 / 48_000.0 - 0.25).max(0.0);
+        (secs * 1000.0) as u64
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.playing_id.is_some() && !self.paused.load(Relaxed)
+    }
+
+    pub fn bands(&self) -> [f32; BANDS] {
+        let quiet = self.paused.load(Relaxed) || self.playing_id.is_none();
+        std::array::from_fn(|i| {
+            if quiet {
+                0.0
+            } else {
+                f32::from_bits(self.bands[i].load(Relaxed))
+            }
+        })
+    }
+}
+
+fn decode(
+    source: File,
+    stop: &AtomicBool,
+    audio: &Mutex<File>,
+    frames: &AtomicI64,
+    paused: &AtomicBool,
+    bands: &[AtomicU32; BANDS],
+    failure: &Mutex<String>,
+) -> bool {
+    let mss = MediaSourceStream::new(Box::new(source), Default::default());
+    let mut hint = Hint::new();
+    hint.with_extension("mp3");
+    let probed = match symphonia::default::get_probe().format(
+        &hint,
+        mss,
+        &FormatOptions::default(),
+        &MetadataOptions::default(),
+    ) {
+        Ok(p) => p,
+        Err(e) => {
+            *failure.lock().unwrap() = format!("Could not start track: {e}");
+            return false;
+        }
+    };
+    let mut format = probed.format;
+    let Some(track) = format.default_track() else {
+        return false;
+    };
+    let track_id = track.id;
+    let mut decoder = match symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()) {
+        Ok(d) => d,
+        Err(e) => {
+            *failure.lock().unwrap() = format!("Decoder error: {e}");
+            return false;
+        }
+    };
+
+    let mut window: Vec<f32> = Vec::with_capacity(1024);
+    let mut pcm: Vec<u8> = Vec::new();
+    let mut resampler = Resampler::new();
+
+    loop {
+        if stop.load(Relaxed) {
+            return false;
+        }
+        while paused.load(Relaxed) && !stop.load(Relaxed) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        let packet = match format.next_packet() {
+            Ok(p) => p,
+            Err(SymError::IoError(_)) | Err(SymError::ResetRequired) => return !stop.load(Relaxed),
+            Err(_) => return !stop.load(Relaxed),
+        };
+        if packet.track_id() != track_id {
+            continue;
+        }
+        let decoded = match decoder.decode(&packet) {
+            Ok(d) => d,
+            Err(SymError::DecodeError(_)) => continue,
+            Err(_) => return false,
+        };
+        let spec = *decoded.spec();
+        let ch = spec.channels.count().max(1);
+        let rate = spec.rate.max(8000);
+        let mut buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+        buf.copy_interleaved_ref(decoded);
+        let samples = buf.samples();
+
+        pcm.clear();
+        resampler.push(samples, ch, rate, &mut pcm, &mut window);
+
+        if window.len() >= 1024 {
+            spectrum(&window[..1024], bands);
+            window.clear();
+        }
+
+        let mut at = 0;
+        while at < pcm.len() && !stop.load(Relaxed) {
+            while paused.load(Relaxed) && !stop.load(Relaxed) {
+                thread::sleep(Duration::from_millis(20));
+            }
+            if stop.load(Relaxed) {
+                return false;
+            }
+            let written = {
+                let mut f = audio.lock().unwrap();
+                f.write(&pcm[at..])
+            };
+            match written {
+                Ok(0) => thread::sleep(Duration::from_millis(10)),
+                Ok(n) => {
+                    at += n;
+                    frames.fetch_add((n / 4) as i64, Relaxed);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(12));
+                }
+                Err(_) => return false,
+            }
+        }
+    }
+}
+
+/// Simple linear resampler to 48 kHz stereo S16LE.
+struct Resampler {
+    pos: f64,
+    prev_l: f32,
+    prev_r: f32,
+}
+
+impl Resampler {
+    fn new() -> Self {
+        Self { pos: 0.0, prev_l: 0.0, prev_r: 0.0 }
+    }
+
+    fn push(&mut self, samples: &[f32], ch: usize, rate: u32, out: &mut Vec<u8>, mono: &mut Vec<f32>) {
+        let frames = samples.len() / ch;
+        if frames == 0 {
+            return;
+        }
+        let step = rate as f64 / 48_000.0;
+        let sample = |i: usize| -> (f32, f32) {
+            let l = samples[i * ch];
+            let r = if ch > 1 { samples[i * ch + 1] } else { l };
+            (l, r)
+        };
+        if rate == 48_000 {
+            for i in 0..frames {
+                let (l, r) = sample(i);
+                let li = (l.clamp(-1.0, 1.0) * 32767.0) as i16;
+                let ri = (r.clamp(-1.0, 1.0) * 32767.0) as i16;
+                out.extend_from_slice(&li.to_le_bytes());
+                out.extend_from_slice(&ri.to_le_bytes());
+                if mono.len() < 1024 {
+                    mono.push((l + r) * 0.5);
+                }
+            }
+            return;
+        }
+        while self.pos < frames as f64 {
+            let i = self.pos.floor() as isize;
+            let frac = (self.pos - i as f64) as f32;
+            let (l0, r0) = if i < 0 { (self.prev_l, self.prev_r) } else { sample(i as usize) };
+            let (l1, r1) = sample(((i + 1).max(0) as usize).min(frames - 1));
+            let l = l0 + (l1 - l0) * frac;
+            let r = r0 + (r1 - r0) * frac;
+            let li = (l.clamp(-1.0, 1.0) * 32767.0) as i16;
+            let ri = (r.clamp(-1.0, 1.0) * 32767.0) as i16;
+            out.extend_from_slice(&li.to_le_bytes());
+            out.extend_from_slice(&ri.to_le_bytes());
+            if mono.len() < 1024 {
+                mono.push((l + r) * 0.5);
+            }
+            self.pos += step;
+        }
+        self.pos -= frames as f64;
+        let (ll, rr) = sample(frames - 1);
+        self.prev_l = ll;
+        self.prev_r = rr;
+    }
+}
+
+/// 16-band energy analyzer (Goertzel-style log-spaced frequencies) for smooth visual bars.
+fn spectrum(mono: &[f32], bands: &[AtomicU32; BANDS]) {
+    const FREQS: [f32; BANDS] = [
+        60.0, 90.0, 130.0, 190.0, 270.0, 380.0, 540.0, 760.0,
+        1080.0, 1520.0, 2150.0, 3040.0, 4300.0, 6080.0, 8600.0, 12000.0,
+    ];
+    let n = mono.len().min(512);
+    for (i, &freq) in FREQS.iter().enumerate() {
+        let w = 2.0 * std::f32::consts::PI * freq / 48_000.0;
+        let coeff = 2.0 * w.cos();
+        let (mut s1, mut s2) = (0.0f32, 0.0f32);
+        for &x in &mono[..n] {
+            let s0 = x + coeff * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        let mag = (s1 * s1 + s2 * s2 - coeff * s1 * s2).max(0.0).sqrt() / (n as f32 * 0.25);
+        let level = (mag.powf(0.55) * 1.4).clamp(0.0, 1.0);
+        let prev = f32::from_bits(bands[i].load(Relaxed));
+        let smooth = if level > prev { prev * 0.35 + level * 0.65 } else { prev * 0.78 + level * 0.22 };
+        bands[i].store(smooth.to_bits(), Relaxed);
+    }
+}
