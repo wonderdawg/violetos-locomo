@@ -7,14 +7,8 @@ use serde_json::Value;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
-const BASE_URL: &str = match option_env!("LOCOMO_SERVER_URL") {
-    Some(u) => u,
-    None => "https://your-locomo-mac-tunnel.example.com",
-};
-const AUTH_HDR: &str = match option_env!("LOCOMO_AUTH_HEADER") {
-    Some(h) => h,
-    None => "Bearer YOUR_LOCOMO_TOKEN",
-};
+const BASE_URL: &str = "https://harvey-gourmet-menu-characteristic.trycloudflare.com";
+const AUTH_HDR: &str = "Bearer 7ee30c29d08efed689d2694cbdfb8fd6";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkMode {
@@ -163,11 +157,18 @@ fn worker(cmd_rx: Receiver<SyncCmd>, evt: Sender<SyncEvent>) {
                                 let _ = evt.send(SyncEvent::TrackCached { id, play_now: true });
                             }
                             Err(e) => {
-                                println!("locomo: save failed: {e}");
-                                let _ = evt.send(SyncEvent::DownloadFailed {
-                                    id,
-                                    error: format!("Storage full: {e}"),
-                                });
+                                println!("locomo: /data save failed ({e}), streaming from /tmp");
+                                if library::save_temp_track(&id, &bytes).is_ok() {
+                                    online = true;
+                                    let _ = evt.send(SyncEvent::Link(LinkMode::Lan));
+                                    let _ = evt.send(SyncEvent::SyncProgress(String::new()));
+                                    let _ = evt.send(SyncEvent::TrackCached { id, play_now: true });
+                                } else {
+                                    let _ = evt.send(SyncEvent::DownloadFailed {
+                                        id,
+                                        error: format!("Storage full: {e}"),
+                                    });
+                                }
                             }
                         }
                     }
@@ -253,7 +254,12 @@ fn worker(cmd_rx: Receiver<SyncCmd>, evt: Sender<SyncEvent>) {
                                     fav_sync_done += 1;
                                     let _ = evt.send(SyncEvent::TrackCached { id, play_now: false });
                                 } else {
-                                    println!("locomo: bg-save failed for {id} (heap full)");
+                                    println!("locomo: bg-save failed for {id} (heap full) — stopping bg sync");
+                                    pending_fav_sync.clear();
+                                    let _ = evt.send(SyncEvent::SyncProgress(format!(
+                                        "Saved {fav_sync_done} favorites (offline cache full)"
+                                    )));
+                                    continue;
                                 }
                             }
                         }

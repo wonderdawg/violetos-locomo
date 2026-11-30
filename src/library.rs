@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const TRACKS_DIR: &str = "/data/locomo/tracks";
+pub const TMP_TRACKS_DIR: &str = "/tmp/locomo";
 pub const INDEX_PATH: &str = "/data/locomo/library.json";
 pub const PREFS_PATH: &str = "/data/locomo/prefs.json";
 
@@ -57,7 +58,22 @@ pub fn ensure_dirs() {
 }
 
 pub fn track_path(id: &str) -> PathBuf {
-    Path::new(TRACKS_DIR).join(format!("{id}.mp3"))
+    let p = Path::new(TRACKS_DIR).join(format!("{id}.mp3"));
+    if p.exists() {
+        return p;
+    }
+    let tmp = Path::new(TMP_TRACKS_DIR).join(format!("{id}.mp3"));
+    if tmp.exists() {
+        return tmp;
+    }
+    p
+}
+
+pub fn save_temp_track(id: &str, bytes: &[u8]) -> std::io::Result<()> {
+    // Keep only the currently streamed track in /tmp so RAM stays lean.
+    let _ = fs::remove_dir_all(TMP_TRACKS_DIR);
+    fs::create_dir_all(TMP_TRACKS_DIR)?;
+    fs::write(Path::new(TMP_TRACKS_DIR).join(format!("{id}.mp3")), bytes)
 }
 
 pub fn is_local(id: &str) -> bool {
