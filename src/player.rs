@@ -115,7 +115,7 @@ impl Player {
 }
 
 fn decode(
-    source: File,
+    mut source: File,
     stop: &AtomicBool,
     audio: &Mutex<File>,
     frames: &AtomicI64,
@@ -123,9 +123,17 @@ fn decode(
     bands: &[AtomicU32; BANDS],
     failure: &Mutex<String>,
 ) -> bool {
-    let mss = MediaSourceStream::new(Box::new(source), Default::default());
+    use std::io::{Read, Seek, SeekFrom};
+    let mut head = [0u8; 12];
+    let n = source.read(&mut head).unwrap_or(0);
+    let _ = source.seek(SeekFrom::Start(0));
     let mut hint = Hint::new();
-    hint.with_extension("mp3");
+    if n >= 8 && &head[4..8] == b"ftyp" {
+        hint.with_extension("m4a");
+    } else {
+        hint.with_extension("mp3");
+    }
+    let mss = MediaSourceStream::new(Box::new(source), Default::default());
     let probed = match symphonia::default::get_probe().format(
         &hint,
         mss,

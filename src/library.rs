@@ -59,22 +59,19 @@ pub struct Prefs {
 
 pub fn ensure_dirs() {
     let _ = fs::create_dir_all(TRACKS_DIR);
-    // One-time marker: purge all legacy 32 kbps cached MP3s (regardless of song length)
-    // so every track on the Moto upgrades cleanly to 256 kbps 48 kHz stereo.
-    let marker = Path::new(TRACKS_DIR).join(".v256k");
+    // One-time marker: purge transcoded MP3s so every track upgrades to the
+    // bit-exact original 256 kbps 48 kHz AAC (.m4a) master with zero generation loss.
+    let marker = Path::new(TRACKS_DIR).join(".vm4a");
     if !marker.exists() {
         if let Ok(entries) = fs::read_dir(TRACKS_DIR) {
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.extension().and_then(|e| e.to_str()) == Some("mp3") {
-                    // Only purge old <256k files (skip any 3+ MB 256k tracks just downloaded)
-                    if entry.metadata().is_ok_and(|m| m.len() < 2_500_000) {
-                        let _ = fs::remove_file(&path);
-                    }
+                    let _ = fs::remove_file(&path);
                 }
             }
         }
-        let _ = fs::write(&marker, b"256k");
+        let _ = fs::write(&marker, b"m4a");
     }
 }
 
