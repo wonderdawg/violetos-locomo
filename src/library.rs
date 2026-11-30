@@ -9,9 +9,8 @@ pub const TRACKS_DIR: &str = "/data/locomo/tracks";
 pub const TMP_TRACKS_DIR: &str = "/tmp/locomo";
 pub const INDEX_PATH: &str = "/data/locomo/library.json";
 pub const PREFS_PATH: &str = "/data/locomo/prefs.json";
-/// Hard cap for persistent MP3 cache in /data/locomo/tracks (fits comfortably
-/// inside VioletOS's 112 MiB services/files file-bridge heap).
-pub const MAX_PERSISTENT_BYTES: u64 = 80_000_000;
+/// Cap for persistent audio cache in /data/locomo/tracks (disk-backed on VioletFS eMMC).
+pub const MAX_PERSISTENT_BYTES: u64 = 4_000_000_000;
 
 pub const STATIONS: [&str; 18] = [
     "Future French House",
