@@ -7,7 +7,11 @@ use serde_json::Value;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
-const BASE_URL: &str = "https://harvey-gourmet-menu-characteristic.trycloudflare.com";
+const LAN_URLS: &[&str] = &[
+    "http://192.168.4.34:19470",
+    "http://192.168.4.35:19470",
+];
+const TUNNEL_URL: &str = "https://harvey-gourmet-menu-characteristic.trycloudflare.com";
 const AUTH_HDR: &str = "Bearer 7ee30c29d08efed689d2694cbdfb8fd6";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,10 +56,34 @@ pub fn spawn() -> (Sender<SyncCmd>, Receiver<SyncEvent>) {
     (cmd_tx, evt_rx)
 }
 
+static ACTIVE_BASE: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+
 fn api_get(path: &str) -> Result<(u16, Vec<u8>), String> {
-    let url = format!("{BASE_URL}{path}");
-    let r = violet::http::get(&url, &[("Authorization", AUTH_HDR)]).map_err(|e| e.to_string())?;
-    Ok((r.status, r.body))
+    if let Some(base) = ACTIVE_BASE.lock().ok().and_then(|g| *g) {
+        let url = format!("{base}{path}");
+        if let Ok(r) = violet::http::get(&url, &[("Authorization", AUTH_HDR)]) {
+            return Ok((r.status, r.body));
+        }
+        if let Ok(mut g) = ACTIVE_BASE.lock() {
+            *g = None;
+        }
+    }
+    // Try direct local LAN first (zero TLS, zero internet round-trip), then Cloudflare tunnel.
+    let mut last_err = String::from("unreachable");
+    for &base in LAN_URLS.iter().chain(std::iter::once(&TUNNEL_URL)) {
+        let url = format!("{base}{path}");
+        match violet::http::get(&url, &[("Authorization", AUTH_HDR)]) {
+            Ok(r) => {
+                if let Ok(mut g) = ACTIVE_BASE.lock() {
+                    *g = Some(base);
+                }
+                println!("locomo: connected via {base}");
+                return Ok((r.status, r.body));
+            }
+            Err(e) => last_err = e.to_string(),
+        }
+    }
+    Err(last_err)
 }
 
 fn encode_param(s: &str) -> String {
