@@ -123,17 +123,21 @@ fn decode(
     bands: &[AtomicU32; BANDS],
     failure: &Mutex<String>,
 ) -> bool {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut head = [0u8; 12];
-    let n = source.read(&mut head).unwrap_or(0);
-    let _ = source.seek(SeekFrom::Start(0));
+    use std::io::{Cursor, Read};
+    // Read the single active track (~3-9 MB) into RAM once so playback is 100%
+    // immune to background eMMC sync writes on disk-backed /data.
+    let mut bytes = Vec::new();
+    if let Err(e) = source.read_to_end(&mut bytes) {
+        *failure.lock().unwrap() = format!("Could not read track: {e}");
+        return false;
+    }
     let mut hint = Hint::new();
-    if n >= 8 && &head[4..8] == b"ftyp" {
+    if bytes.len() >= 8 && &bytes[4..8] == b"ftyp" {
         hint.with_extension("m4a");
     } else {
         hint.with_extension("mp3");
     }
-    let mss = MediaSourceStream::new(Box::new(source), Default::default());
+    let mss = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
     let probed = match symphonia::default::get_probe().format(
         &hint,
         mss,
