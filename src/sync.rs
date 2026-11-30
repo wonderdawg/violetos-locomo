@@ -12,7 +12,7 @@ const LAN_URLS: &[&str] = &[
     "http://192.168.4.35:19470",
 ];
 const TUNNEL_URL: &str = "https://harvey-gourmet-menu-characteristic.trycloudflare.com";
-const AUTH_HDR: &str = "Bearer 7ee30c29d08efed689d2694cbdfb8fd6";
+const AUTH_HDR: &str = "Bearer YOUR_LOCOMO_TOKEN";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkMode {
