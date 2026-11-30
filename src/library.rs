@@ -59,16 +59,22 @@ pub struct Prefs {
 
 pub fn ensure_dirs() {
     let _ = fs::create_dir_all(TRACKS_DIR);
-    // Purge legacy low-bitrate (32 kbps, ~480 KB) cached MP3s so tracks re-sync at 256 kbps hi-fi.
-    if let Ok(entries) = fs::read_dir(TRACKS_DIR) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("mp3")
-                && entry.metadata().is_ok_and(|m| m.len() < 900_000)
-            {
-                let _ = fs::remove_file(&path);
+    // One-time marker: purge all legacy 32 kbps cached MP3s (regardless of song length)
+    // so every track on the Moto upgrades cleanly to 256 kbps 48 kHz stereo.
+    let marker = Path::new(TRACKS_DIR).join(".v256k");
+    if !marker.exists() {
+        if let Ok(entries) = fs::read_dir(TRACKS_DIR) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("mp3") {
+                    // Only purge old <256k files (skip any 3+ MB 256k tracks just downloaded)
+                    if entry.metadata().is_ok_and(|m| m.len() < 2_500_000) {
+                        let _ = fs::remove_file(&path);
+                    }
+                }
             }
         }
+        let _ = fs::write(&marker, b"256k");
     }
 }
 
