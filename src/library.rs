@@ -1,13 +1,17 @@
 //! Persistent local library index, stations list, and local MP3 track storage in /data/locomo/.
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub const TRACKS_DIR: &str = "/data/locomo/tracks";
 pub const TMP_TRACKS_DIR: &str = "/tmp/locomo";
 pub const INDEX_PATH: &str = "/data/locomo/library.json";
 pub const PREFS_PATH: &str = "/data/locomo/prefs.json";
+/// Hard cap for persistent MP3 cache in /data/locomo/tracks (fits comfortably
+/// inside VioletOS's 112 MiB services/files file-bridge heap).
+pub const MAX_PERSISTENT_BYTES: u64 = 80_000_000;
 
 pub const STATIONS: [&str; 18] = [
     "Future French House",
@@ -96,25 +100,77 @@ pub fn scan_local_ids() -> HashSet<String> {
     set
 }
 
+fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    for attempt in 0..2 {
+        let res = (|| -> std::io::Result<()> {
+            let mut f = File::create(path)?;
+            f.write_all(bytes)?;
+            let _ = f.sync_all();
+            Ok(())
+        })();
+        match res {
+            Ok(()) => return Ok(()),
+            Err(e) if attempt == 0 && e.raw_os_error() == Some(5) => {
+                // EIO: file bridge restarted; retry once.
+                continue;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!()
+}
+
+pub fn local_tracks_bytes() -> u64 {
+    let Ok(entries) = fs::read_dir(TRACKS_DIR) else { return 0; };
+    entries
+        .flatten()
+        .filter_map(|e| e.metadata().ok().map(|m| m.len()))
+        .sum()
+}
+
 pub fn save_track_bytes(id: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     ensure_dirs();
-    let dest = track_path(id);
-    if let Err(e) = fs::write(&dest, bytes) {
+    let dest = Path::new(TRACKS_DIR).join(format!("{id}.mp3"));
+    let existing = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    let current = local_tracks_bytes().saturating_sub(existing);
+    if current + bytes.len() as u64 > MAX_PERSISTENT_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            "persistent cache budget reached",
+        ));
+    }
+    if let Err(e) = write_synced(&dest, bytes) {
         let _ = fs::remove_file(&dest);
         return Err(e);
     }
     Ok(dest)
 }
 
-/// Remove any oversized (>1.2 MiB) legacy 96k tracks so all 43 compact 24k favorites fit cleanly.
+/// Trim /data/locomo/tracks/ if it exceeds MAX_PERSISTENT_BYTES so services/files never OOMs.
 pub fn prune_oversized() -> usize {
-    let mut removed = 0;
     let Ok(entries) = fs::read_dir(TRACKS_DIR) else { return 0; };
-    for entry in entries.flatten() {
-        if entry.metadata().is_ok_and(|m| m.len() > 1_200_000) {
-            if fs::remove_file(entry.path()).is_ok() {
-                removed += 1;
-            }
+    let mut files: Vec<(PathBuf, u64)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            let len = e.metadata().ok()?.len();
+            Some((p, len))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|(_, l)| *l).sum();
+    if total <= MAX_PERSISTENT_BYTES {
+        return 0;
+    }
+    // Remove largest tracks first until safely under budget.
+    files.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut removed = 0;
+    for (p, len) in files {
+        if total <= MAX_PERSISTENT_BYTES {
+            break;
+        }
+        if fs::remove_file(&p).is_ok() {
+            total = total.saturating_sub(len);
+            removed += 1;
         }
     }
     removed
@@ -145,9 +201,8 @@ pub fn load_index() -> Vec<Track> {
 pub fn save_index(tracks: &[Track]) {
     ensure_dirs();
     if let Ok(bytes) = serde_json::to_vec(tracks) {
-        let tmp = format!("{INDEX_PATH}.tmp");
-        if fs::write(&tmp, bytes).is_ok() {
-            let _ = fs::rename(&tmp, INDEX_PATH);
+        if let Err(e) = write_synced(Path::new(INDEX_PATH), &bytes) {
+            println!("locomo: save_index failed: {e}");
         }
     }
 }
@@ -160,9 +215,6 @@ pub fn load_prefs() -> Prefs {
 pub fn save_prefs(prefs: &Prefs) {
     ensure_dirs();
     if let Ok(bytes) = serde_json::to_vec(prefs) {
-        let tmp = format!("{PREFS_PATH}.tmp");
-        if fs::write(&tmp, bytes).is_ok() {
-            let _ = fs::rename(&tmp, PREFS_PATH);
-        }
+        let _ = write_synced(Path::new(PREFS_PATH), &bytes);
     }
 }

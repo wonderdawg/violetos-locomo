@@ -249,17 +249,20 @@ fn worker(cmd_rx: Receiver<SyncCmd>, evt: Sender<SyncEvent>) {
                                         if saved.is_ok() { break; }
                                     }
                                 }
-                                if saved.is_ok() {
-                                    println!("locomo: bg-saved fav {id} ({} B)", bytes.len());
-                                    fav_sync_done += 1;
-                                    let _ = evt.send(SyncEvent::TrackCached { id, play_now: false });
-                                } else {
-                                    println!("locomo: bg-save failed for {id} (heap full) — stopping bg sync");
-                                    pending_fav_sync.clear();
-                                    let _ = evt.send(SyncEvent::SyncProgress(format!(
-                                        "Saved {fav_sync_done} favorites (offline cache full)"
-                                    )));
-                                    continue;
+                                match saved {
+                                    Ok(_) => {
+                                        println!("locomo: bg-saved fav {id} ({} B)", bytes.len());
+                                        fav_sync_done += 1;
+                                        let _ = evt.send(SyncEvent::TrackCached { id, play_now: false });
+                                    }
+                                    Err(e) => {
+                                        println!("locomo: bg-save failed for {id}: {e} — stopping bg sync");
+                                        pending_fav_sync.clear();
+                                        let _ = evt.send(SyncEvent::SyncProgress(format!(
+                                            "Saved {fav_sync_done} favorites (storage error: {e})"
+                                        )));
+                                        continue;
+                                    }
                                 }
                             }
                         }
